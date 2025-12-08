@@ -1,8 +1,9 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
 import 'package:ds_flutter/routes.dart';
 import 'package:ds_flutter/data/services/auth_service.dart';
-import 'package:ds_flutter/data/models/user_model.dart';
 
 class LoginPageFuturistic extends StatefulWidget {
   const LoginPageFuturistic({Key? key}) : super(key: key);
@@ -17,13 +18,10 @@ class _LoginPageFuturisticState extends State<LoginPageFuturistic>
   final TextEditingController _usernameCtrl = TextEditingController();
   final TextEditingController _passwordCtrl = TextEditingController();
   bool _obscure = true;
-  bool _isLoading = false;
 
   late final AnimationController _anim;
   late final Animation<double> _cardScale;
   late final Animation<double> _fadeIn;
-
-  final AuthService _auth = AuthService();
 
   @override
   void initState() {
@@ -50,7 +48,7 @@ class _LoginPageFuturisticState extends State<LoginPageFuturistic>
   }
 
   Future<void> _handleLogin() async {
-    if (_isLoading) return;
+    final auth = Provider.of<AuthService>(context, listen: false);
 
     if (!(_formKey.currentState?.validate() ?? false)) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -59,34 +57,27 @@ class _LoginPageFuturisticState extends State<LoginPageFuturistic>
       return;
     }
 
-    setState(() => _isLoading = true);
     final usernameOrEmail = _usernameCtrl.text.trim();
     final password = _passwordCtrl.text;
 
-    try {
-      final UserModel? user = await _auth.login(usernameOrEmail, password);
-      if (user == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('بيانات غير صحيحة — حاول مجدداً')),
-        );
-        setState(() => _isLoading = false);
-        return;
-      }
+    final success = await auth.login(usernameOrEmail, password);
 
+    if (!success) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('أهلاً ${user.name}')),
+        SnackBar(content: Text(auth.error ?? 'بيانات غير صحيحة — حاول مجدداً')),
       );
-
-      await Future.delayed(const Duration(milliseconds: 350));
-      if (!mounted) return;
-      Navigator.pushReplacementNamed(context, AppRoutes.home);
-    } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('خطأ أثناء تسجيل الدخول: $e')),
-      );
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
+      return;
     }
+
+    // Logged in successfully
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('أهلاً ${auth.currentUser?.name ?? ''}')),
+    );
+
+    await Future.delayed(const Duration(milliseconds: 350));
+    if (!mounted) return;
+
+    Navigator.pushReplacementNamed(context, AppRoutes.home);
   }
 
   void _onForgotPassword() {
@@ -96,9 +87,13 @@ class _LoginPageFuturisticState extends State<LoginPageFuturistic>
         title: const Text('استعادة كلمة المرور'),
         content: const Text(
             'هذا التطبيق يخزن الحسابات محليًا على جهازك فقط. لا يوجد نظام لاستعادة كلمة المرور عبر البريد.'
-                '\n\nإذا نسيت كلمة المرور، يمكنك إنشاء حساب جديد أو مسح التطبيق وإعادة التسجيل.'),
+                '\n\nإذا نسيت كلمة المرور، يمكنك إنشاء حساب جديد أو مسح التطبيق وإعادة التسجيل.'
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('حسناً')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('حسناً'),
+          ),
         ],
       ),
     );
@@ -106,6 +101,8 @@ class _LoginPageFuturisticState extends State<LoginPageFuturistic>
 
   @override
   Widget build(BuildContext context) {
+    final auth = Provider.of<AuthService>(context);
+
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
@@ -159,7 +156,7 @@ class _LoginPageFuturisticState extends State<LoginPageFuturistic>
                         child: Padding(
                           padding: const EdgeInsets.all(10),
                           child: Image.asset(
-                            'assets/logo.png',
+                            'assets/logo/logo.jpg',
                             fit: BoxFit.contain,
                             errorBuilder: (c, e, s) => const Center(
                               child: Text('🔆', style: TextStyle(fontSize: 40)),
@@ -208,7 +205,7 @@ class _LoginPageFuturisticState extends State<LoginPageFuturistic>
                                   ),
                                 ],
                               ),
-                              child: _buildFormArea(),
+                              child: _buildFormArea(auth),
                             ),
                           ),
                         ),
@@ -224,7 +221,7 @@ class _LoginPageFuturisticState extends State<LoginPageFuturistic>
     );
   }
 
-  Widget _buildFormArea() {
+  Widget _buildFormArea(AuthService auth) {
     return Form(
       key: _formKey,
       child: Column(
@@ -233,7 +230,8 @@ class _LoginPageFuturisticState extends State<LoginPageFuturistic>
             controller: _usernameCtrl,
             hint: 'اسم المستخدم أو البريد الإلكتروني',
             prefix: Icons.person_outline,
-            validator: (s) => (s == null || s.trim().isEmpty) ? 'الرجاء إدخال اسم المستخدم أو البريد' : null,
+            validator: (s) =>
+            (s == null || s.trim().isEmpty) ? 'الرجاء إدخال اسم المستخدم أو البريد' : null,
           ),
           const SizedBox(height: 14),
           _neonField(
@@ -268,34 +266,30 @@ class _LoginPageFuturisticState extends State<LoginPageFuturistic>
             width: double.infinity,
             height: 56,
             child: ElevatedButton.icon(
-              onPressed: _isLoading ? null : _handleLogin,
-              icon: _isLoading ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.login_rounded, size: 22),
+              onPressed: auth.isLoading ? null : _handleLogin,
+              icon: auth.isLoading
+                  ? const SizedBox(
+                  width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.login_rounded, size: 22),
               label: const Text('دخول'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFF00E5FF),
                 foregroundColor: Colors.black87,
                 elevation: 14,
                 shadowColor: const Color(0xFF00E5FF).withOpacity(0.28),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
               ),
             ),
           ),
           const SizedBox(height: 14),
           Row(
             children: [
-              Expanded(
-                child: Divider(color: Colors.white.withOpacity(0.06), thickness: 1),
-              ),
+              Expanded(child: Divider(color: Colors.white.withOpacity(0.06))),
               const Padding(
                 padding: EdgeInsets.symmetric(horizontal: 8.0),
                 child: Text('أو', style: TextStyle(color: Colors.white70)),
               ),
-              Expanded(
-                child: Divider(color: Colors.white.withOpacity(0.06), thickness: 1),
-              ),
+              Expanded(child: Divider(color: Colors.white.withOpacity(0.06))),
             ],
           ),
           const SizedBox(height: 12),
@@ -306,7 +300,7 @@ class _LoginPageFuturisticState extends State<LoginPageFuturistic>
               TextButton(
                 onPressed: () => Navigator.pushNamed(context, AppRoutes.signup),
                 child: const Text('سجّل الآن', style: TextStyle(fontWeight: FontWeight.bold)),
-              ),
+              )
             ],
           ),
         ],
@@ -328,18 +322,12 @@ class _LoginPageFuturisticState extends State<LoginPageFuturistic>
         color: Colors.white.withOpacity(0.02),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: Colors.white.withOpacity(0.06)),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF00E5FF).withOpacity(0.03),
-            blurRadius: 12,
-            offset: const Offset(0, 6),
-          ),
-        ],
       ),
       padding: const EdgeInsets.symmetric(horizontal: 12),
       child: TextFormField(
         controller: controller,
         obscureText: isPassword ? obscure : false,
+        validator: validator,
         style: TextStyle(color: Colors.white.withOpacity(0.95)),
         decoration: InputDecoration(
           border: InputBorder.none,
@@ -348,7 +336,6 @@ class _LoginPageFuturisticState extends State<LoginPageFuturistic>
           prefixIcon: Icon(prefix, color: const Color(0xFFB388FF)),
           suffixIcon: suffix,
         ),
-        validator: validator,
       ),
     );
   }
@@ -391,7 +378,9 @@ class _LoginPageFuturisticState extends State<LoginPageFuturistic>
             height: 220,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              gradient: RadialGradient(colors: [const Color(0xFF00E5FF).withOpacity(0.08), Colors.transparent]),
+              gradient: RadialGradient(
+                colors: [const Color(0xFF00E5FF).withOpacity(0.08), Colors.transparent],
+              ),
             ),
           ),
         ),
@@ -403,7 +392,9 @@ class _LoginPageFuturisticState extends State<LoginPageFuturistic>
             height: 160,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              gradient: RadialGradient(colors: [const Color(0xFFB388FF).withOpacity(0.06), Colors.transparent]),
+              gradient: RadialGradient(
+                colors: [const Color(0xFFB388FF).withOpacity(0.06), Colors.transparent],
+              ),
             ),
           ),
         ),

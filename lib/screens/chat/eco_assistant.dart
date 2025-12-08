@@ -27,7 +27,47 @@ class _EcoAssistantChatbotPageState extends State<EcoAssistantChatbotPage> {
   void initState() {
     super.initState();
     _loadServerUrl();
+    _loadChatHistory();
   }
+
+  // ------------------------------------------
+  // LOAD & SAVE CHAT HISTORY (Option B)
+  // ------------------------------------------
+
+  Future<void> _loadChatHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    final String? data = prefs.getString("chat_history");
+
+    if (data != null) {
+      setState(() {
+        final List<dynamic> decoded = jsonDecode(data);
+        for (var msg in decoded) {
+          _messages.add({
+            "role": msg["role"],
+            "content": msg["content"],
+          });
+        }
+      });
+
+      // Scroll after loading
+      Future.delayed(const Duration(milliseconds: 300), _scrollToBottom);
+    }
+  }
+
+  Future<void> _saveChatHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString("chat_history", jsonEncode(_messages));
+  }
+
+  void _addMessage(String role, String content) {
+    setState(() {
+      _messages.add({"role": role, "content": content});
+    });
+    _saveChatHistory();
+    _scrollToBottom();
+  }
+
+  // ------------------------------------------
 
   Future<void> _loadServerUrl() async {
     final prefs = await SharedPreferences.getInstance();
@@ -48,11 +88,13 @@ class _EcoAssistantChatbotPageState extends State<EcoAssistantChatbotPage> {
     String userMessage = _controller.text;
     _controller.clear();
 
-    setState(() {
-      _messages.add({"role": "user", "content": userMessage});
-      _messages.add({"role": "assistant", "content": ""});
-      _isLoading = true;
-    });
+    // Save user message
+    _addMessage("user", userMessage);
+
+    // Create empty assistant placeholder for streaming
+    _messages.add({"role": "assistant", "content": ""});
+    _isLoading = true;
+    setState(() {});
 
     try {
       final request = http.Request(
@@ -82,29 +124,22 @@ class _EcoAssistantChatbotPageState extends State<EcoAssistantChatbotPage> {
             setState(() {
               _isLoading = false;
             });
+            _saveChatHistory(); // save full assistant response
             _scrollToBottom();
           },
           onError: (e) {
-            setState(() {
-              _isLoading = false;
-              _messages.add({"role": "assistant", "content": "⚠️ خطأ في البث: $e"});
-            });
+            _addMessage("assistant", "⚠️ خطأ في البث: $e");
+            setState(() => _isLoading = false);
           },
         );
       } else {
-        setState(() {
-          _messages.add({
-            "role": "assistant",
-            "content": "⚠️ خطأ في الاتصال بالخادم ($_serverUrl). رمز: ${response.statusCode}"
-          });
-          _isLoading = false;
-        });
+        _addMessage("assistant",
+            "⚠️ خطأ في الاتصال بالخادم ($_serverUrl). رمز: ${response.statusCode}");
+        setState(() => _isLoading = false);
       }
     } catch (e) {
-      setState(() {
-        _messages.add({"role": "assistant", "content": "⚠️ فشل الاتصال: $e"});
-        _isLoading = false;
-      });
+      _addMessage("assistant", "⚠️ فشل الاتصال: $e");
+      setState(() => _isLoading = false);
     }
   }
 
@@ -115,12 +150,15 @@ class _EcoAssistantChatbotPageState extends State<EcoAssistantChatbotPage> {
     });
   }
 
-  void clearMessages() {
+  void clearMessages() async {
     _subscription?.cancel();
     setState(() {
       _messages.clear();
       _isLoading = false;
     });
+
+    final prefs = await SharedPreferences.getInstance();
+    prefs.remove("chat_history"); // clear from device
   }
 
   void changeServerDialog() {
@@ -196,6 +234,7 @@ class _EcoAssistantChatbotPageState extends State<EcoAssistantChatbotPage> {
                 itemBuilder: (context, index) {
                   final msg = _messages[index];
                   final isUser = msg["role"] == "user";
+
                   return Align(
                     alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
                     child: Container(
@@ -205,7 +244,11 @@ class _EcoAssistantChatbotPageState extends State<EcoAssistantChatbotPage> {
                         color: isUser ? Colors.green[300] : Colors.white,
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: Text(msg["content"] ?? '', textAlign: TextAlign.right,style: const TextStyle(color: Colors.black),),
+                      child: Text(
+                        msg["content"] ?? '',
+                        textAlign: TextAlign.right,
+                        style: const TextStyle(color: Colors.black),
+                      ),
                     ),
                   );
                 },
@@ -226,7 +269,8 @@ class _EcoAssistantChatbotPageState extends State<EcoAssistantChatbotPage> {
                       textDirection: TextDirection.rtl,
                       decoration: InputDecoration(
                         hintText: "اكتب سؤالك هنا...",
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
                         filled: true,
                         fillColor: Colors.white,
                       ),

@@ -1,5 +1,7 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
 import 'package:ds_flutter/routes.dart';
 import 'package:ds_flutter/data/services/auth_service.dart';
 import 'package:ds_flutter/data/models/user_model.dart';
@@ -21,13 +23,10 @@ class _SignupPageFuturisticState extends State<SignupPageFuturistic>
 
   bool _obscure1 = true;
   bool _obscure2 = true;
-  bool _isLoading = false;
 
   late final AnimationController _anim;
   late final Animation<double> _cardScale;
   late final Animation<double> _fadeIn;
-
-  final AuthService _auth = AuthService();
 
   @override
   void initState() {
@@ -40,6 +39,7 @@ class _SignupPageFuturisticState extends State<SignupPageFuturistic>
     _cardScale = Tween<double>(begin: 0.95, end: 1).animate(
       CurvedAnimation(parent: _anim, curve: Curves.easeOutBack),
     );
+
     _fadeIn = CurvedAnimation(parent: _anim, curve: Curves.easeIn);
 
     Future.delayed(const Duration(milliseconds: 180), () => _anim.forward());
@@ -55,92 +55,57 @@ class _SignupPageFuturisticState extends State<SignupPageFuturistic>
     super.dispose();
   }
 
-  Widget _neonField({
-    required TextEditingController controller,
-    required IconData prefix,
-    required String hint,
-    bool isPassword = false,
-    bool obscure = false,
-    Widget? suffix,
-    String? Function(String?)? validator,
-    TextInputType? keyboardType,
-  }) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.02),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.white.withOpacity(0.08)),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: TextFormField(
-        controller: controller,
-        obscureText: isPassword ? obscure : false,
-        validator: validator,
-        keyboardType: keyboardType,
-        style: const TextStyle(color: Colors.white),
-        decoration: InputDecoration(
-          border: InputBorder.none,
-          hintText: hint,
-          hintStyle: TextStyle(color: Colors.white.withOpacity(0.45)),
-          prefixIcon: Icon(prefix, color: const Color(0xFFB388FF)),
-          suffixIcon: suffix,
-        ),
-      ),
-    );
-  }
-
   Future<void> _handleSignup() async {
-    if (_isLoading) return;
-    if (!_formKey.currentState!.validate()) return;
+    final auth = Provider.of<AuthService>(context, listen: false);
+
+    if (!(_formKey.currentState?.validate() ?? false)) return;
 
     final name = _nameCtrl.text.trim();
     final email = _emailCtrl.text.trim();
     final password = _passwordCtrl.text;
 
-    setState(() => _isLoading = true);
+    // generate username
+    final username = email.contains('@')
+        ? email.split('@').first
+        : name.replaceAll(' ', '').toLowerCase();
 
-    try {
-      final username = email.contains('@') ? email.split('@').first : name.replaceAll(' ', '').toLowerCase();
+    final hashed = AuthService.hashPassword(password);
 
-      final hashed = AuthService.hashPassword(password);
+    final user = UserModel(
+      username: username.toLowerCase(),
+      name: name.isEmpty ? username : name,
+      email: email.toLowerCase(),
+      passwordHash: hashed,
+      points: 0,
+    );
 
-      final user = UserModel(
-        username: username.toLowerCase(),
-        name: name.isEmpty ? username : name,
-        email: email.toLowerCase(),
-        passwordHash: hashed,
-        points: 0, 
-      );
+    final success = await auth.registerUser(user);
 
-
-      final success = await _auth.registerUser(user);
-      if (!success) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('اسم المستخدم موجود مسبقاً — حاول اسمًا آخر')),
-        );
-        setState(() => _isLoading = false);
-        return;
-      }
-
+    if (!success) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('تم إنشاء الحساب بنجاح — أهلاً ${user.name}')),
+        SnackBar(content: Text(auth.error ?? 'اسم المستخدم موجود مسبقاً')),
       );
-
-      await Future.delayed(const Duration(milliseconds: 450));
-      if (mounted) {
-        Navigator.pushReplacementNamed(context, AppRoutes.home);
-      }
-    } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('خطأ أثناء إنشاء الحساب: $e')),
-      );
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
+      return;
     }
+
+    // Success
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('تم إنشاء الحساب بنجاح — أهلاً ${user.name}')),
+    );
+
+    await Future.delayed(const Duration(milliseconds: 450));
+    if (!mounted) return;
+
+    Navigator.pushReplacementNamed(context, AppRoutes.home);
   }
 
+  // -------------------------------------------------------------
+  // UI BUILD
+  // -------------------------------------------------------------
   @override
   Widget build(BuildContext context) {
+    final auth = Provider.of<AuthService>(context);
+
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
@@ -192,9 +157,9 @@ class _SignupPageFuturisticState extends State<SignupPageFuturistic>
                         child: Padding(
                           padding: const EdgeInsets.all(12),
                           child: Image.asset(
-                            'assets/logo.png',
+                            'assets/logo/logo.jpg',
                             fit: BoxFit.contain,
-                            errorBuilder: (c, e, s) =>
+                            errorBuilder: (_, __, ___) =>
                             const Center(child: Text("🔆", style: TextStyle(fontSize: 36))),
                           ),
                         ),
@@ -223,7 +188,7 @@ class _SignupPageFuturisticState extends State<SignupPageFuturistic>
                       opacity: _fadeIn,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 18),
-                        child: _glassCard(),
+                        child: _glassCard(auth),
                       ),
                     ),
                   ),
@@ -236,7 +201,9 @@ class _SignupPageFuturisticState extends State<SignupPageFuturistic>
     );
   }
 
-  Widget _glassCard() {
+  Widget _glassCard(AuthService auth) {
+    final isLoading = auth.isLoading;
+
     return ClipRRect(
       borderRadius: BorderRadius.circular(18),
       child: BackdropFilter(
@@ -264,7 +231,8 @@ class _SignupPageFuturisticState extends State<SignupPageFuturistic>
                   prefix: Icons.email_outlined,
                   hint: "البريد الإلكتروني",
                   keyboardType: TextInputType.emailAddress,
-                  validator: (v) => (v == null || !v.contains("@")) ? "البريد غير صالح" : null,
+                  validator: (v) =>
+                  (v == null || !v.contains("@")) ? "البريد غير صالح" : null,
                 ),
                 const SizedBox(height: 14),
                 _neonField(
@@ -275,12 +243,15 @@ class _SignupPageFuturisticState extends State<SignupPageFuturistic>
                   obscure: _obscure1,
                   suffix: IconButton(
                     icon: Icon(
-                      _obscure1 ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                      _obscure1
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
                       color: const Color(0xFFB388FF),
                     ),
                     onPressed: () => setState(() => _obscure1 = !_obscure1),
                   ),
-                  validator: (v) => (v == null || v.length < 6) ? "الحد الأدنى 6 أحرف" : null,
+                  validator: (v) =>
+                  (v == null || v.length < 6) ? "الحد الأدنى 6 أحرف" : null,
                 ),
                 const SizedBox(height: 14),
                 _neonField(
@@ -291,21 +262,30 @@ class _SignupPageFuturisticState extends State<SignupPageFuturistic>
                   obscure: _obscure2,
                   suffix: IconButton(
                     icon: Icon(
-                      _obscure2 ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                      _obscure2
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
                       color: const Color(0xFFB388FF),
                     ),
                     onPressed: () => setState(() => _obscure2 = !_obscure2),
                   ),
-                  validator: (v) => (v != _passwordCtrl.text) ? "كلمة المرور غير متطابقة" : null,
+                  validator: (v) =>
+                  (v != _passwordCtrl.text) ? "كلمة المرور غير متطابقة" : null,
                 ),
                 const SizedBox(height: 22),
                 SizedBox(
                   width: double.infinity,
                   height: 56,
                   child: ElevatedButton.icon(
-                    onPressed: _isLoading ? null : () => _handleSignup(),
-                    icon: _isLoading ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.person_add_alt_1, size: 22),
-                    label: Text(_isLoading ? 'جاري الإنشاء...' : "إنشاء الحساب"),
+                    onPressed: isLoading ? null : _handleSignup,
+                    icon: isLoading
+                        ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                        : const Icon(Icons.person_add_alt_1, size: 22),
+                    label: Text(isLoading ? 'جاري الإنشاء...' : "إنشاء الحساب"),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF00E5FF),
                       foregroundColor: Colors.black87,
@@ -321,18 +301,58 @@ class _SignupPageFuturisticState extends State<SignupPageFuturistic>
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Text("لديك حساب بالفعل؟", style: TextStyle(color: Colors.white.withOpacity(0.65))),
+                    Text(
+                      "لديك حساب بالفعل؟",
+                      style: TextStyle(color: Colors.white.withOpacity(0.65)),
+                    ),
                     TextButton(
                       onPressed: () {
                         Navigator.pushNamed(context, AppRoutes.login);
                       },
-                      child: const Text("تسجيل دخول", style: TextStyle(fontWeight: FontWeight.bold)),
+                      child: const Text(
+                        "تسجيل دخول",
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
                     ),
                   ],
                 )
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _neonField({
+    required TextEditingController controller,
+    required IconData prefix,
+    required String hint,
+    bool isPassword = false,
+    bool obscure = false,
+    Widget? suffix,
+    String? Function(String?)? validator,
+    TextInputType? keyboardType,
+  }) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.02),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.white.withOpacity(0.08)),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: TextFormField(
+        controller: controller,
+        obscureText: isPassword ? obscure : false,
+        validator: validator,
+        keyboardType: keyboardType,
+        style: const TextStyle(color: Colors.white),
+        decoration: InputDecoration(
+          border: InputBorder.none,
+          hintText: hint,
+          hintStyle: TextStyle(color: Colors.white.withOpacity(0.45)),
+          prefixIcon: Icon(prefix, color: const Color(0xFFB388FF)),
+          suffixIcon: suffix,
         ),
       ),
     );
@@ -377,7 +397,10 @@ class _SignupPageFuturisticState extends State<SignupPageFuturistic>
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               gradient: RadialGradient(
-                colors: [const Color(0xFF00E5FF).withOpacity(0.08), Colors.transparent],
+                colors: [
+                  const Color(0xFF00E5FF).withOpacity(0.08),
+                  Colors.transparent
+                ],
               ),
             ),
           ),
@@ -391,7 +414,10 @@ class _SignupPageFuturisticState extends State<SignupPageFuturistic>
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               gradient: RadialGradient(
-                colors: [const Color(0xFFB388FF).withOpacity(0.07), Colors.transparent],
+                colors: [
+                  const Color(0xFFB388FF).withOpacity(0.07),
+                  Colors.transparent
+                ],
               ),
             ),
           ),

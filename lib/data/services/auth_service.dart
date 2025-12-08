@@ -1,24 +1,62 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:crypto/crypto.dart';
+
 import '../models/user_model.dart';
 
-class AuthService {
+class AuthService extends ChangeNotifier {
   static const String _usersKey = 'local_users_map_v1';
   static const String _currentUserKey = 'local_current_user_v1';
 
+  UserModel? _currentUser;
+  bool _initializing = true;
+  bool _loading = false;
+  String? _error;
+
+  // ---------------------------
+  // Public Getters (REQUIRED)
+  // ---------------------------
+  bool get isInitializing => _initializing;
+  bool get isAuthenticated => _currentUser != null;
+  bool get isLoading => _loading;
+  UserModel? get currentUser => _currentUser;
+  String? get error => _error;
+
+  AuthService() {
+    _initialize();
+  }
+
+  // ---------------------------
+  // Initialization
+  // ---------------------------
+  Future<void> _initialize() async {
+    _initializing = true;
+    notifyListeners();
+
+    _currentUser = await getCurrentUser();
+
+    _initializing = false;
+    notifyListeners();
+  }
+
+  // ---------------------------
+  // Password hashing
+  // ---------------------------
   static String hashPassword(String plain) {
     final bytes = utf8.encode(plain);
     final digest = sha256.convert(bytes);
     return digest.toString();
   }
 
-
+  // ---------------------------
+  // User storage helpers
+  // ---------------------------
   Future<Map<String, String>> _loadUsersMap() async {
     final prefs = await SharedPreferences.getInstance();
     final jsonStr = prefs.getString(_usersKey);
     if (jsonStr == null || jsonStr.isEmpty) return {};
-    final Map<String, dynamic> raw = json.decode(jsonStr) as Map<String, dynamic>;
+    final Map<String, dynamic> raw = json.decode(jsonStr);
     return raw.map((k, v) => MapEntry(k, v.toString()));
   }
 
@@ -27,99 +65,184 @@ class AuthService {
     await prefs.setString(_usersKey, json.encode(map));
   }
 
-
+  // ---------------------------
+  // Register
+  // ---------------------------
   Future<bool> registerUser(UserModel user) async {
+    _loading = true;
+    _error = null;
+    notifyListeners();
+
     final users = await _loadUsersMap();
     final key = user.username.toLowerCase();
+
     if (users.containsKey(key)) {
+      _error = "اسم المستخدم مستخدم بالفعل";
+      _loading = false;
+      notifyListeners();
       return false;
     }
+
     users[key] = user.toJson();
     await _saveUsersMap(users);
+
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_currentUserKey, key);
+
+    _currentUser = user;
+
+    _loading = false;
+    notifyListeners();
     return true;
   }
 
-  Future<UserModel?> login(String usernameOrEmail, String plainPassword) async {
+  // ---------------------------
+  // Login
+  // ---------------------------
+  Future<bool> login(String usernameOrEmail, String plainPassword) async {
+    _loading = true;
+    _error = null;
+    notifyListeners();
+
     final users = await _loadUsersMap();
-    final hashed = AuthService.hashPassword(plainPassword);
+    final hashed = hashPassword(plainPassword);
 
     final key = usernameOrEmail.toLowerCase();
+
+    // login by username
     if (users.containsKey(key)) {
-      final u = UserModel.fromJson(users[key]!);
-      if (u.passwordHash == hashed) {
+      final user = UserModel.fromJson(users[key]!);
+      if (user.passwordHash == hashed) {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString(_currentUserKey, key);
-        return u;
+
+        _currentUser = user;
+        _loading = false;
+        notifyListeners();
+        return true;
       }
-      return null;
+      _error = "كلمة المرور غير صحيحة";
+      _loading = false;
+      notifyListeners();
+      return false;
     }
 
-    for (final v in users.values) {
-      final u = UserModel.fromJson(v);
-      if (u.email.toLowerCase() == usernameOrEmail.toLowerCase() && u.passwordHash == hashed) {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString(_currentUserKey, u.username.toLowerCase());
-        return u;
+    // login by email
+    for (final raw in users.values) {
+      final user = UserModel.fromJson(raw);
+      if (user.email.toLowerCase() == usernameOrEmail.toLowerCase()) {
+        if (user.passwordHash == hashed) {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString(_currentUserKey, user.username.toLowerCase());
+
+          _currentUser = user;
+          _loading = false;
+          notifyListeners();
+          return true;
+        }
+        _error = "كلمة المرور غير صحيحة";
+        _loading = false;
+        notifyListeners();
+        return false;
       }
     }
-    return null;
+
+    _error = "المستخدم غير موجود";
+    _loading = false;
+    notifyListeners();
+    return false;
   }
 
+  // ---------------------------
+  // Load current user
+  // ---------------------------
   Future<UserModel?> getCurrentUser() async {
     final prefs = await SharedPreferences.getInstance();
     final key = prefs.getString(_currentUserKey);
+
     if (key == null) return null;
+
     final users = await _loadUsersMap();
     final data = users[key.toLowerCase()];
     if (data == null) return null;
+
     return UserModel.fromJson(data);
   }
 
+  // ---------------------------
+  // Logout
+  // ---------------------------
   Future<void> logout() async {
+    _loading = true;
+    notifyListeners();
+
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_currentUserKey);
+
+    _currentUser = null;
+
+    _loading = false;
+    notifyListeners();
   }
 
+  // ---------------------------
+  // Update user
+  // ---------------------------
   Future<UserModel?> updateUser(UserModel updated) async {
     final users = await _loadUsersMap();
     final key = updated.username.toLowerCase();
+
     if (!users.containsKey(key)) return null;
+
     users[key] = updated.toJson();
     await _saveUsersMap(users);
+
+    _currentUser = updated;
+    notifyListeners();
+
     return updated;
   }
 
+  // ---------------------------
+  // Delete user
+  // ---------------------------
   Future<void> deleteUser(String username) async {
     final users = await _loadUsersMap();
     users.remove(username.toLowerCase());
     await _saveUsersMap(users);
+
     final prefs = await SharedPreferences.getInstance();
     final cur = prefs.getString(_currentUserKey);
+
     if (cur != null && cur.toLowerCase() == username.toLowerCase()) {
       await prefs.remove(_currentUserKey);
+      _currentUser = null;
     }
+
+    notifyListeners();
   }
 
+  // ---------------------------
+  // Add points to current user
+  // ---------------------------
   Future<UserModel?> addPointsForCurrentUser(int pointsToAdd) async {
     final prefs = await SharedPreferences.getInstance();
     final currentKey = prefs.getString(_currentUserKey);
+
     if (currentKey == null) return null;
 
     final users = await _loadUsersMap();
-    final key = currentKey.toLowerCase();
-    final raw = users[key];
+    final raw = users[currentKey.toLowerCase()];
     if (raw == null) return null;
 
     final user = UserModel.fromJson(raw);
-
     final updated = user.copyWith(points: user.points + pointsToAdd);
 
-    users[key] = updated.toJson();
+    users[currentKey.toLowerCase()] = updated.toJson();
     await _saveUsersMap(users);
 
-    await prefs.setString(_currentUserKey, key);
+    _currentUser = updated;
+    notifyListeners();
 
     return updated;
   }

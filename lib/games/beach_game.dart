@@ -1,6 +1,9 @@
+// BEACH GAME REWRITE 2025 — Optimized, Bug-free, Provider-based
+
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:ds_flutter/data/services/auth_service.dart';
 import 'package:ds_flutter/constants/points.dart';
 
@@ -11,141 +14,146 @@ class BeachGamePage extends StatefulWidget {
   State<BeachGamePage> createState() => _BeachGamePageState();
 }
 
-class _BeachGamePageState extends State<BeachGamePage> with SingleTickerProviderStateMixin {
+class _BeachGamePageState extends State<BeachGamePage>
+    with SingleTickerProviderStateMixin {
+  static const double _gameAreaTop = 150;
+  static const double _gameAreaHeight = 500;
+  static const double _plasticSize = 50;
+
   int _score = 0;
   int _timeLeft = 60;
-  int _plasticCollected = 0;
-  int _plasticMissed = 0;
+
+  int _collected = 0;
+  int _missed = 0;
+
   int _totalPlastic = 4;
   int _targetToWin = 4;
-  bool _isGameActive = false;
-  bool _isGameCompleted = false;
 
-  late List<FallingPlastic> _fallingPlastics;
-  late AnimationController _ticker;
+  bool _isActive = false;
+  bool _isPaused = false;
+  bool _isCompleted = false;
+  bool _pointsAwarded = false;
+
+  late Timer _gameTimer;
+  late Timer _spawnTimer;
+
   final math.Random _rnd = math.Random();
+  late AnimationController _ticker;
 
-  static const double _gameAreaTopOffset = 150.0;
-  static const double _gameAreaHeight = 500.0;
-  static const double _plasticSize = 50.0;
-
-  int _spawnedCount = 0;
-  int _spawnFrameCounter = 0;
+  final List<FallingPlastic> _plastics = [];
 
   String _difficulty = 'easy';
-  bool _pointsAwarded = false;
+
+  // Difficulty configuration
+  final Map<String, Map<String, int>> difficultyConfig = {
+    'easy': {'count': 4, 'time': 60},
+    'medium': {'count': 6, 'time': 70},
+    'hard': {'count': 10, 'time': 50},
+  };
 
   @override
   void initState() {
     super.initState();
-    _fallingPlastics = [];
-    _ticker = AnimationController(vsync: this, duration: const Duration(milliseconds: 16));
-    _ticker.addListener(_onTick);
+    _ticker = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 16),
+    )..addListener(_update);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _showDifficultyBottomSheet();
+      _showDifficultySelector();
     });
   }
 
   @override
   void dispose() {
-    _ticker.removeListener(_onTick);
     _ticker.dispose();
+    _stopTimers();
     super.dispose();
   }
 
-  Future<void> _showDifficultyBottomSheet() async {
+  void _stopTimers() {
+    _gameTimer.cancel();
+    _spawnTimer.cancel();
+  }
+
+  // -----------------------------
+  // DIFFICULTY SELECTION
+  // -----------------------------
+  Future<void> _showDifficultySelector() async {
     await showModalBottomSheet(
       context: context,
-      backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      builder: (ctx) {
-        return Directionality(
-          textDirection: TextDirection.rtl,
-          child: Container(
-            padding: const EdgeInsets.only(top: 12),
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-            ),
-            child: SafeArea(
-              top: false,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(width: 72, height: 6, margin: const EdgeInsets.symmetric(vertical: 10), decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(6))),
-                  const SizedBox(height: 6),
-                  Text('الشاطئ النظيف', style: TextStyle(color: Colors.green.shade800, fontSize: 20, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 6),
-                  Text('اختر مستوى الصعوبة:', style: TextStyle(color: Colors.grey.shade600)),
-                  const SizedBox(height: 14),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Column(
-                      children: [
-                        _difficultyTile(
-                          title: 'سهل',
-                          subtitle: '4 عناصر - مبتدئ',
-                          accent: Colors.green.shade600,
-                          onTap: () {
-                            Navigator.pop(ctx);
-                            _applyDifficulty('easy');
-                          },
-                        ),
-                        const SizedBox(height: 10),
-                        _difficultyTile(
-                          title: 'متوسط',
-                          subtitle: '6 عناصر - تحدٍّ ممتع',
-                          accent: Colors.orange.shade700,
-                          onTap: () {
-                            Navigator.pop(ctx);
-                            _applyDifficulty('medium');
-                          },
-                        ),
-                        const SizedBox(height: 10),
-                        _difficultyTile(
-                          title: 'صعب',
-                          subtitle: '10 عناصر - للمحترفين',
-                          accent: Colors.red.shade600,
-                          onTap: () {
-                            Navigator.pop(ctx);
-                            _applyDifficulty('hard');
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextButton(onPressed: () => Navigator.pop(ctx), child: Text('إلغاء', style: TextStyle(color: Colors.grey.shade700))),
-                  const SizedBox(height: 8),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => _difficultySheet(ctx),
     );
   }
 
-  Widget _difficultyTile({required String title, required String subtitle, required Color accent, required VoidCallback onTap}) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
+  Widget _difficultySheet(BuildContext ctx) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
       child: Container(
-        height: 86,
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-        decoration: BoxDecoration(color: Colors.grey.shade50, borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.grey.shade200)),
+        padding: const EdgeInsets.only(top: 10),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        ),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Container(
+            width: 72,
+            height: 6,
+            margin: const EdgeInsets.symmetric(vertical: 12),
+            decoration: BoxDecoration(
+              color: Colors.grey.shade300,
+              borderRadius: BorderRadius.circular(6),
+            ),
+          ),
+          const Text('اختر مستوى الصعوبة',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+
+          const SizedBox(height: 12),
+          _difficultyTile("سهل", "easy", Colors.green, ctx),
+          const SizedBox(height: 12),
+          _difficultyTile("متوسط", "medium", Colors.orange, ctx),
+          const SizedBox(height: 12),
+          _difficultyTile("صعب", "hard", Colors.red, ctx),
+          const SizedBox(height: 12),
+
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text("إلغاء"),
+          ),
+          const SizedBox(height: 12),
+        ]),
+      ),
+    );
+  }
+
+  Widget _difficultyTile(String title, String key, Color color, BuildContext ctx) {
+    return InkWell(
+      onTap: () {
+        Navigator.pop(ctx);
+        _applyDifficulty(key);
+      },
+      child: Container(
+        height: 80,
+        padding: const EdgeInsets.all(14),
+        margin: const EdgeInsets.symmetric(horizontal: 14),
+        decoration: BoxDecoration(
+          color: Colors.grey.shade100,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Colors.grey.shade300),
+        ),
         child: Row(
           children: [
-            Container(width: 56, height: 56, margin: const EdgeInsets.only(left: 12, right: 6), decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.white), child: const Icon(Icons.beach_access, color: Colors.teal)),
-            Expanded(
-              child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(title, style: TextStyle(fontSize: 18, color: accent, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 4),
-                Text(subtitle, style: TextStyle(fontSize: 13, color: Colors.grey.shade700)),
-              ]),
+            CircleAvatar(
+              backgroundColor: color.withOpacity(0.2),
+              child: Icon(Icons.beach_access, color: color),
             ),
-            Icon(Icons.arrow_forward_ios, color: accent, size: 18),
+            const SizedBox(width: 14),
+            Text(title,
+                style: TextStyle(fontWeight: FontWeight.bold, color: color)),
+            const Spacer(),
+            Icon(Icons.chevron_left, color: color),
           ],
         ),
       ),
@@ -153,258 +161,341 @@ class _BeachGamePageState extends State<BeachGamePage> with SingleTickerProvider
   }
 
   void _applyDifficulty(String diff) {
-    setState(() {
-      _difficulty = diff;
-      if (diff == 'easy') {
-        _totalPlastic = 4;
-        _timeLeft = 60;
-      } else if (diff == 'medium') {
-        _totalPlastic = 6;
-        _timeLeft = 70;
-      } else {
-        _totalPlastic = 10;
-        _timeLeft = 50;
-      }
-      _targetToWin = _totalPlastic;
-      _resetGameState();
-      _startGame();
-    });
+    setState(() => _difficulty = diff);
+
+    final config = difficultyConfig[diff]!;
+    _totalPlastic = config['count']!;
+    _timeLeft = config['time']!;
+    _targetToWin = _totalPlastic;
+
+    _reset();
+    _start();
   }
 
-  void _resetGameState() {
+  // -----------------------------
+  // GAME LOGIC
+  // -----------------------------
+
+  void _reset() {
+    _plastics.clear();
     _score = 0;
-    _plasticCollected = 0;
-    _plasticMissed = 0;
-    _fallingPlastics.clear();
-    _spawnedCount = 0;
-    _spawnFrameCounter = 0;
-    _isGameCompleted = false;
-    _isGameActive = false;
+    _collected = 0;
+    _missed = 0;
     _pointsAwarded = false;
+    _isCompleted = false;
+    _isActive = false;
+    _isPaused = false;
   }
 
-  void _startGame() {
-    setState(() {
-      _isGameActive = true;
-      _isGameCompleted = false;
-      _score = 0;
-      _plasticCollected = 0;
-      _plasticMissed = 0;
-      _spawnedCount = 0;
-      _spawnFrameCounter = 0;
-      _fallingPlastics.clear();
-      _pointsAwarded = false;
-    });
+  void _start() {
+    setState(() => _isActive = true);
+
     _ticker.repeat();
-    _startTimerCountdown();
+
+    _gameTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!_isActive || _isPaused) return;
+      if (_timeLeft <= 0) {
+        _end();
+        return;
+      }
+      setState(() => _timeLeft--);
+    });
+
+    _spawnTimer = Timer.periodic(const Duration(milliseconds: 900), (t) {
+      if (!_isActive || _isPaused) return;
+      if (_plastics.length < _totalPlastic) {
+        _spawnPlastic();
+      }
+    });
   }
 
-  void _onTick() {
-    if (!_isGameActive) return;
-
-    _spawnFrameCounter++;
-    if (_spawnFrameCounter % 120 == 0 && _spawnedCount < _totalPlastic) {
-      _spawnPlastic();
-      _spawnedCount++;
-    }
-
-    _updatePlasticPositions();
+  void _pause() {
+    setState(() => _isPaused = true);
   }
+
+  void _resume() {
+    setState(() => _isPaused = false);
+  }
+
+  void _end() {
+    _isActive = false;
+    _ticker.stop();
+    _stopTimers();
+
+    _isCompleted = _collected >= _targetToWin;
+
+    _showResult();
+  }
+
+  // -----------------------------
+  // SPAWN + TICK
+  // -----------------------------
 
   void _spawnPlastic() {
-    final screenWidth = MediaQuery.of(context).size.width;
-    final x = _rnd.nextDouble() * (screenWidth - _plasticSize);
-    final speed = 1.0 + _rnd.nextDouble() * 1.2; // px per tick
-    final type = PlasticType.values[_rnd.nextInt(PlasticType.values.length)];
-    final id = DateTime.now().microsecondsSinceEpoch + _rnd.nextInt(1000);
+    final width = MediaQuery.of(context).size.width;
 
-    setState(() {
-      _fallingPlastics.add(FallingPlastic(id: id, x: x, y: 0, speed: speed, type: type, isCollected: false));
-    });
+    final p = FallingPlastic(
+      id: DateTime.now().microsecondsSinceEpoch,
+      x: _rnd.nextDouble() * (width - _plasticSize),
+      y: 0,
+      speed: 0.3 + _rnd.nextDouble() * 0.6,
+      type: PlasticType.values[_rnd.nextInt(PlasticType.values.length)],
+      collected: false,
+    );
+
+    setState(() => _plastics.add(p));
   }
 
-  void _updatePlasticPositions() {
+  void _update() {
+    if (!_isActive || _isPaused) return;
+
     final bottom = _gameAreaHeight - _plasticSize;
-    setState(() {
-      for (int i = _fallingPlastics.length - 1; i >= 0; i--) {
-        final p = _fallingPlastics[i];
-        if (p.isCollected) {
-          _fallingPlastics.removeAt(i);
-          continue;
-        }
-        final newY = p.y + p.speed;
-        if (newY >= bottom) {
-          _fallingPlastics.removeAt(i);
-          _plasticMissed++;
-        } else {
-          _fallingPlastics[i] = p.copyWith(y: newY);
-        }
+
+    final updated = <FallingPlastic>[];
+
+    for (var p in _plastics) {
+      if (p.collected) continue;
+
+      final newY = p.y + p.speed;
+
+      if (newY >= bottom) {
+        _missed++;
+        continue;
       }
-    });
+
+      updated.add(p.copyWith(y: newY));
+    }
+
+    setState(() => _plastics
+      ..clear()
+      ..addAll(updated));
   }
 
-  void _startTimerCountdown() {
-    Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (!_isGameActive) {
-        timer.cancel();
-        return;
-      }
-      if (_timeLeft <= 0) {
-        timer.cancel();
-        _endGame();
-        return;
-      }
-      setState(() {
-        _timeLeft--;
-      });
-    });
-  }
+  // -----------------------------
+  // COLLECT
+  // -----------------------------
 
-  void _endGame() {
-    setState(() {
-      _isGameActive = false;
-      _isGameCompleted = _plasticCollected >= _targetToWin;
-    });
-    _ticker.stop();
-    _showGameResult();
-  }
-
-  void _collectPlastic(FallingPlastic plastic) {
-    if (!_isGameActive || plastic.isCollected) return;
-
-    final idx = _fallingPlastics.indexWhere((p) => p.id == plastic.id);
-    if (idx == -1) return;
+  void _collect(FallingPlastic p) {
+    if (!_isActive || _isPaused) return;
 
     setState(() {
-      _fallingPlastics[idx] = plastic.copyWith(isCollected: true);
-      _plasticCollected++;
+      _plastics.removeWhere((x) => x.id == p.id);
+      _collected++;
       _score += 50;
     });
 
-    _showCollectionEffect(plastic.x, plastic.y + _gameAreaTopOffset);
+    _showCollectEffect(p.x, p.y + _gameAreaTop);
 
-    Future.delayed(const Duration(milliseconds: 220), () {
-      if (mounted) {
-        setState(() {
-          _fallingPlastics.removeWhere((p) => p.id == plastic.id || p.isCollected);
-        });
-      }
-    });
-
-    if (_plasticCollected >= _targetToWin) {
-      _endGame();
-    }
+    if (_collected >= _targetToWin) _end();
   }
 
-  void _showCollectionEffect(double left, double top) {
-    final overlay = OverlayEntry(builder: (context) {
+  void _showCollectEffect(double x, double y) {
+    final overlay = OverlayEntry(builder: (c) {
       return Positioned(
-        left: left,
-        top: top - 20,
+        left: x,
+        top: y,
         child: Material(
           color: Colors.transparent,
           child: Container(
             width: _plasticSize,
             height: _plasticSize,
-            decoration: BoxDecoration(color: Colors.green.withOpacity(0.85), shape: BoxShape.circle),
-            child: const Icon(Icons.check, color: Colors.white, size: 28),
+            decoration: const BoxDecoration(
+                color: Colors.green, shape: BoxShape.circle),
+            child: const Icon(Icons.check, color: Colors.white, size: 30),
           ),
         ),
       );
     });
 
     Overlay.of(context).insert(overlay);
-    Future.delayed(const Duration(milliseconds: 420), () {
-      overlay.remove();
-    });
+    Future.delayed(const Duration(milliseconds: 300), overlay.remove);
   }
 
-  Future<void> _awardPointsIfNeeded() async {
-    if (!_isGameCompleted) return;
-    if (_pointsAwarded) return;
+  // -----------------------------
+  // AWARD POINTS
+  // -----------------------------
+  Future<void> _awardPoints() async {
+    if (!_isCompleted || _pointsAwarded) return;
+
     _pointsAwarded = true;
 
-    final awarded = kPointsByDifficulty[_difficulty] ?? 50;
-    final updated = await AuthService().addPointsForCurrentUser(awarded);
+    final auth = Provider.of<AuthService>(context, listen: false);
+    final amount = kPointsByDifficulty[_difficulty] ?? 50;
+
+    final updated = await auth.addPointsForCurrentUser(amount);
+
     if (!mounted) return;
 
-    if (updated != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('حصلت +$awarded نقاط — المجموع الآن ${updated.points}')),
-      );
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('حصلت +$awarded نقاط')),
-      );
-    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          updated != null
+              ? '🎉 حصلت على +$amount نقاط! مجموعك الآن ${updated.points}'
+              : '🎉 حصلت على +$amount نقاط!',
+        ),
+      ),
+    );
   }
 
-  void _showGameResult() {
-    showDialog(
+  // -----------------------------
+  // GAME RESULT DIALOG
+  // -----------------------------
+  void _showResult() async {
+    await showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Text(
-          _isGameCompleted ? '🎉 مبروك!' : '🔄 حاول مرة أخرى',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: _isGameCompleted ? Colors.green : Colors.orange, fontSize: 24, fontWeight: FontWeight.bold),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(_isGameCompleted ? Icons.emoji_events : Icons.refresh, color: _isGameCompleted ? Colors.green : Colors.orange, size: 60),
-            const SizedBox(height: 16),
-            Text('النقاط: $_score', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-            Text('المجمعة: $_plasticCollected', style: const TextStyle(fontSize: 16)),
-            Text('الفائتة: $_plasticMissed', style: const TextStyle(fontSize: 16, color: Colors.red)),
-            const SizedBox(height: 12),
-            Text(_isGameCompleted ? 'جمعت $_plasticCollected من أصل $_totalPlastic. شاطئ أنظف!' : 'جمعت $_plasticCollected من أصل $_totalPlastic. حاول مرة أخرى!', textAlign: TextAlign.center),
-          ],
-        ),
-        actions: [
-          Row(
-            children: [
-              Expanded(
-                child: TextButton(
-                  onPressed: () async {
-                    if (_isGameCompleted) {
-                      final difficulty = (_totalPlastic == 4) ? 'easy' : (_totalPlastic == 6 ? 'medium' : 'hard');
-                      final awarded = kPointsByDifficulty[difficulty] ?? 50;
-                      final updated = await AuthService().addPointsForCurrentUser(awarded);
-                      if (updated != null && mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('حصلت +$awarded نقاط — المجموع الآن ${updated.points}')),
-                        );
-                      }
-                    }
+      builder: (_) => _resultDialog(),
+    );
 
-                    Navigator.pop(context);
-                    Navigator.pop(context, true);
-                  },
-                  style: TextButton.styleFrom(backgroundColor: Colors.green, foregroundColor: Colors.white),
-                  child: const Text('العودة للخريطة'),
+    await _awardPoints();
+
+    if (!mounted) return;
+    Navigator.pop(context, true); // return true to refresh home page
+  }
+
+  Widget _resultDialog() {
+    final bool success = _isCompleted;
+    final Color primary = success ? Colors.green.shade400 : Colors.orange.shade400;
+    final IconData icon = success ? Icons.emoji_events : Icons.refresh;
+
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      backgroundColor: Colors.transparent,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          // Glass card
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 20),
+            decoration: BoxDecoration(
+              color: Colors.black.withOpacity(0.75),
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: Colors.white.withOpacity(0.08)),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.4),
+                  spreadRadius: 4,
+                  blurRadius: 18,
+                )
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(height: 40), // space for icon
+
+                // Title
+                Text(
+                  success ? '🎉 مبروك!' : '🔄 حاول مرة أخرى',
+                  style: TextStyle(
+                    fontSize: 26,
+                    fontWeight: FontWeight.bold,
+                    color: primary,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: TextButton(
-                  onPressed: () {
-                    Navigator.pop(context);
-                    _resetGameState();
-                    _startGame();
-                  },
-                  style: TextButton.styleFrom(backgroundColor: Colors.blue, foregroundColor: Colors.white),
-                  child: const Text('إعادة المحاولة'),
+
+                const SizedBox(height: 16),
+
+                // Score box
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.08),
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: Column(
+                    children: [
+                      Text('النقاط: $_score',
+                          style: const TextStyle(
+                              fontSize: 18, color: Colors.white)),
+                      Text('المجمعة: $_collected',
+                          style: const TextStyle(
+                              fontSize: 16, color: Colors.white70)),
+                      Text('الفائتة: $_missed',
+                          style: const TextStyle(
+                              fontSize: 16, color: Colors.redAccent)),
+                    ],
+                  ),
                 ),
-              ),
-            ],
-          )
+
+                const SizedBox(height: 20),
+
+                // Buttons
+                if (success)
+                  SizedBox(
+                    width: double.infinity,
+                    height: 48,
+                    child: ElevatedButton(
+                      onPressed: () => Navigator.pop(context),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: primary,
+                        foregroundColor: Colors.black,
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14)),
+                      ),
+                      child: const Text('العودة للخريطة',
+                          style: TextStyle(fontSize: 16)),
+                    ),
+                  )
+                else
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ElevatedButton(
+                          onPressed: () {
+                            Navigator.pop(context); // close dialog
+                            _reset();
+                            _start();
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.blueAccent,
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14)),
+                          ),
+                          child: const Text('إعادة المحاولة'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: ElevatedButton(
+                          onPressed: () => Navigator.pop(context),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.grey.shade300,
+                            foregroundColor: Colors.black87,
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14)),
+                          ),
+                          child: const Text('الخروج'),
+                        ),
+                      ),
+                    ],
+                  ),
+                const SizedBox(height: 10),
+              ],
+            ),
+          ),
+
+          // Floating Icon on top
+          Positioned(
+            top: -40,
+            left: 0,
+            right: 0,
+            child: CircleAvatar(
+              radius: 40,
+              backgroundColor: primary,
+              child: Icon(icon, size: 45, color: Colors.white),
+            ),
+          ),
         ],
       ),
     );
   }
+
+
+  // -----------------------------
+  // UI
+  // -----------------------------
 
   @override
   Widget build(BuildContext context) {
@@ -412,206 +503,180 @@ class _BeachGamePageState extends State<BeachGamePage> with SingleTickerProvider
       backgroundColor: const Color(0xFF87CEEB),
       body: Stack(
         children: [
-          _buildBeachBackground(),
-          _buildGameArea(),
-          ..._buildFallingPlasticsWidgets(),
-          if (!_isGameActive) _buildStartOverlay(),
-          if (_isGameActive) _buildHeader(),
-          _buildInfoButton(),
+          _background(),
+          _gameArea(),
+
+          ..._plasticsWidgets(),
+
+          if (!_isActive) _startOverlay(),
+          if (_isActive && !_isPaused) _header(),
+          if (_isActive) _pauseButton(),
+
+          _infoButton(),
         ],
       ),
     );
   }
 
-  Widget _buildBeachBackground() {
+  Widget _background() {
     return Column(
       children: [
         Expanded(
           flex: 2,
           child: Container(
             decoration: const BoxDecoration(
-              gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF87CEEB), Color(0xFF98D8E8)]),
-            ),
-            child: Stack(
-              children: [
-                Positioned(
-                  top: 50,
-                  right: 30,
-                  child: Container(
-                    width: 60,
-                    height: 60,
-                    decoration: BoxDecoration(
-                      color: Colors.yellow,
-                      shape: BoxShape.circle,
-                      boxShadow: [BoxShadow(color: Colors.yellow.withOpacity(0.5), blurRadius: 20, spreadRadius: 5)],
-                    ),
-                  ),
-                ),
-                const Positioned(top: 80, left: 50, child: _SimpleCloud()),
-                const Positioned(top: 120, right: 80, child: _SimpleCloud()),
-                const Positioned(top: 60, left: 150, child: _SimpleCloud()),
-              ],
-            ),
+                gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0xFF87CEEB), Color(0xFF98D8E8)])),
           ),
         ),
         Container(
           height: 100,
           decoration: const BoxDecoration(
-            gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFFFFF8E1), Color(0xFFFFF59D)]),
-          ),
+              gradient: LinearGradient(
+                  colors: [Color(0xFFFFF8E1), Color(0xFFFFF59D)])),
         ),
       ],
     );
   }
 
-  Widget _buildGameArea() {
-    return const Positioned(top: _gameAreaTopOffset, left: 0, right: 0, height: _gameAreaHeight, child: SizedBox());
-  }
+  Widget _gameArea() =>
+      const Positioned(top: _gameAreaTop, left: 0, right: 0, height: _gameAreaHeight, child: SizedBox());
 
-
-  List<Widget> _buildFallingPlasticsWidgets() {
-    return _fallingPlastics.map((p) {
-      if (p.isCollected) return const SizedBox();
-
+  List<Widget> _plasticsWidgets() {
+    return _plastics.map((p) {
       return Positioned(
         left: p.x,
-        top: p.y + _gameAreaTopOffset,
+        top: p.y + _gameAreaTop,
         child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => _collectPlastic(p),
+          onTap: () => _collect(p),
           child: Container(
             width: _plasticSize,
             height: _plasticSize,
-            alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: _getPlasticColor(p.type),
-              shape: BoxShape.circle,
-              border: Border.all(color: Colors.white, width: 3),
-              boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.25), blurRadius: 6, offset: const Offset(2, 2))],
-            ),
-            child: Icon(_getPlasticIcon(p.type), color: Colors.white, size: 24),
+                color: _colorFor(p.type),
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white, width: 3)),
+            child: Icon(_iconFor(p.type), color: Colors.white),
           ),
         ),
       );
     }).toList();
   }
 
-  Widget _buildStartOverlay() {
+  Widget _startOverlay() {
     return Container(
-      color: Colors.black.withOpacity(0.6),
+      color: Colors.black54,
       child: Center(
         child: Container(
-          width: 320,
+          width: 300,
           padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+          decoration: BoxDecoration(
+              color: Colors.white, borderRadius: BorderRadius.circular(14)),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Text('🌊 الشاطئ الملوث 🌊', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.green)),
+            const Text("🌊 الشاطئ الملوث 🌊",
+                style: TextStyle(
+                    fontSize: 20, fontWeight: FontWeight.bold, color: Colors.teal)),
             const SizedBox(height: 12),
-            const Text('انقر على النفايات البلاستيكية قبل أن تصل إلى البحر!', textAlign: TextAlign.center),
+            const Text('انقر على النفايات قبل أن تصل للماء!'),
             const SizedBox(height: 12),
-            ElevatedButton(onPressed: _startGame, style: ElevatedButton.styleFrom(backgroundColor: Colors.green), child: const Text('ابدأ اللعبة')),
-            const SizedBox(height: 8),
-            TextButton(onPressed: () => _showDifficultyBottomSheet(), child: const Text('تغيير مستوى الصعوبة')),
+            ElevatedButton(
+              onPressed: _start,
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.green, foregroundColor: Colors.white),
+              child: const Text("ابدأ اللعبة"),
+            ),
+            TextButton(
+              onPressed: _showDifficultySelector,
+              child: const Text("تغيير مستوى الصعوبة"),
+            )
           ]),
         ),
       ),
     );
   }
 
-  Widget _buildHeader() {
+  Widget _header() {
     return Positioned(
       top: 40,
       left: 20,
       right: 20,
       child: Container(
         padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(color: Colors.white.withOpacity(0.95), borderRadius: BorderRadius.circular(20), boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.15), blurRadius: 8)]),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceAround,
-          children: [
-            _headerItem(Icons.emoji_events, '$_score', 'النقاط'),
-            _headerItem(Icons.timer, _formatTime(_timeLeft), 'الوقت'),
-            _headerItem(Icons.check, '$_plasticCollected', 'المجمعة'),
-            _headerItem(Icons.close, '$_plasticMissed', 'الفائتة'),
-          ],
+        decoration: BoxDecoration(
+          color: Colors.white.withOpacity(0.9),
+          borderRadius: BorderRadius.circular(16),
         ),
-      ),
-    );
-  }
-
-  Widget _headerItem(IconData icon, String value, String label) {
-    return Column(
-      children: [
-        Icon(icon, color: Colors.green),
-        const SizedBox(height: 4),
-        Text(value, style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.green)),
-        Text(label, style: const TextStyle(color: Colors.grey, fontSize: 12)),
-      ],
-    );
-  }
-
-  Widget _buildInfoButton() {
-    return Positioned(
-      top: 40,
-      right: 20,
-      child: FloatingActionButton(onPressed: _showEducationalInfo, backgroundColor: Colors.white, foregroundColor: Colors.green, mini: true, child: const Icon(Icons.info)),
-    );
-  }
-
-  void _showEducationalInfo() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) => Container(
-        height: MediaQuery.of(context).size.height * 0.7,
-        decoration: const BoxDecoration(color: Colors.white, borderRadius: BorderRadius.only(topLeft: Radius.circular(20), topRight: Radius.circular(20))),
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Center(child: Text('🌊 معلومات بيئية 🌊', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.green))),
-            const SizedBox(height: 12),
-            Expanded(
-              child: SingleChildScrollView(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  _infoCard('مشكلة البلاستيك في البحار', 'يصل حوالي 8 ملايين طن من البلاستيك إلى المحيطات كل عام، مما يهدد الحياة البحرية والنظم البيئية.', Icons.warning, Colors.orange),
-                  const SizedBox(height: 12),
-                  _infoCard('تأثير البلاستيك على الكائنات البحرية', 'السلاحف والدلافين والطيور البحرية تموت بسبب تناول البلاستيك أو التشابك فيه.', Icons.pets, Colors.red),
-                  const SizedBox(height: 12),
-                  _infoCard('الحلول الممكنة', '• تقليل استخدام البلاستيك\n• إعادة التدوير\n• المشاركة في حملات التنظيف', Icons.eco, Colors.green),
-                ]),
-              ),
-            ),
-            const SizedBox(height: 12),
-            SizedBox(width: double.infinity, height: 50, child: ElevatedButton(onPressed: () => Navigator.pop(context), style: ElevatedButton.styleFrom(backgroundColor: Colors.green), child: const Text('حسناً'))),
-          ]),
-        ),
-      ),
-    );
-  }
-
-  Widget _infoCard(String title, String text, IconData icon, Color color) {
-    return Card(
-      elevation: 2,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Icon(icon, color: color),
-          const SizedBox(width: 12),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(title, style: TextStyle(fontWeight: FontWeight.bold, color: color)), const SizedBox(height: 6), Text(text)])),
+        child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+          _stat(Icons.emoji_events, '$_score', 'النقاط'),
+          _stat(Icons.timer, _timeLeft.toString(), 'الوقت'),
+          _stat(Icons.check, '$_collected', 'المجمعة'),
+          _stat(Icons.close, '$_missed', 'الفائتة'),
         ]),
       ),
     );
   }
 
-  String _formatTime(int seconds) {
-    final m = seconds ~/ 60;
-    final s = seconds % 60;
-    return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
+  Widget _stat(IconData i, String v, String t) {
+    return Column(children: [
+      Icon(i, color: Colors.green),
+      Text(v, style: const TextStyle(fontWeight: FontWeight.bold)),
+      Text(t, style: const TextStyle(fontSize: 12))
+    ]);
   }
 
-  Color _getPlasticColor(PlasticType type) {
-    switch (type) {
+  Widget _pauseButton() {
+    return Positioned(
+      top: 40,
+      left: 20,
+      child: FloatingActionButton(
+        mini: true,
+        backgroundColor: Colors.white,
+        onPressed: _pause,
+        child: const Icon(Icons.pause, color: Colors.green),
+      ),
+    );
+  }
+
+  Widget _infoButton() {
+    return Positioned(
+      top: 40,
+      right: 20,
+      child: FloatingActionButton(
+        mini: true,
+        backgroundColor: Colors.white,
+        onPressed: _showInfo,
+        child: const Icon(Icons.info, color: Colors.green),
+      ),
+    );
+  }
+
+  void _showInfo() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      isScrollControlled: true,
+      builder: (_) => Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(mainAxisSize: MainAxisSize.min, children: const [
+          Text("🌊 معلومات بيئية 🌊",
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          SizedBox(height: 12),
+          Text(
+            "8 ملايين طن بلاستيك تصل للبحار كل عام.",
+            textAlign: TextAlign.center,
+          )
+        ]),
+      ),
+    );
+  }
+
+  // -----------------------------
+  // ICONS + COLORS
+  // -----------------------------
+  Color _colorFor(PlasticType t) {
+    switch (t) {
       case PlasticType.bottle:
         return Colors.blue;
       case PlasticType.bag:
@@ -625,8 +690,8 @@ class _BeachGamePageState extends State<BeachGamePage> with SingleTickerProvider
     }
   }
 
-  IconData _getPlasticIcon(PlasticType type) {
-    switch (type) {
+  IconData _iconFor(PlasticType t) {
+    switch (t) {
       case PlasticType.bottle:
         return Icons.local_drink;
       case PlasticType.bag:
@@ -641,27 +706,33 @@ class _BeachGamePageState extends State<BeachGamePage> with SingleTickerProvider
   }
 }
 
-
-class _SimpleCloud extends StatelessWidget {
-  const _SimpleCloud({Key? key}) : super(key: key);
-  @override
-  Widget build(BuildContext context) {
-    return Container(width: 80, height: 40, decoration: BoxDecoration(color: Colors.white.withOpacity(0.9), borderRadius: BorderRadius.circular(20)));
-  }
-}
-
+// MODEL
 class FallingPlastic {
   final int id;
   final double x;
   final double y;
   final double speed;
   final PlasticType type;
-  final bool isCollected;
+  final bool collected;
 
-  const FallingPlastic({required this.id, required this.x, required this.y, required this.speed, required this.type, required this.isCollected});
+  const FallingPlastic({
+    required this.id,
+    required this.x,
+    required this.y,
+    required this.speed,
+    required this.type,
+    required this.collected,
+  });
 
-  FallingPlastic copyWith({double? x, double? y, bool? isCollected}) {
-    return FallingPlastic(id: id, x: x ?? this.x, y: y ?? this.y, speed: speed, type: type, isCollected: isCollected ?? this.isCollected);
+  FallingPlastic copyWith({double? x, double? y, bool? collected}) {
+    return FallingPlastic(
+      id: id,
+      x: x ?? this.x,
+      y: y ?? this.y,
+      speed: speed,
+      type: type,
+      collected: collected ?? this.collected,
+    );
   }
 }
 

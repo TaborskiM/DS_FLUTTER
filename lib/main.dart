@@ -1,7 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
 import 'routes.dart';
+import 'data/services/auth_service.dart';
+import 'screens/welcome/welcome_page.dart';
+import 'screens/Home/home_page.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
   runApp(const MyApp());
 }
 
@@ -10,18 +16,40 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'أرضي',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData.dark().copyWith(
-        scaffoldBackgroundColor: const Color(0xFF061021),
-        useMaterial3: true,
+    return ChangeNotifierProvider(
+      create: (_) => AuthService(),
+      child: Consumer<AuthService>(
+        builder: (context, auth, _) {
+          return MaterialApp(
+            title: 'أرضي',
+            debugShowCheckedModeBanner: false,
+            theme: ThemeData.dark().copyWith(
+              scaffoldBackgroundColor: const Color(0xFF061021),
+              useMaterial3: true,
+            ),
+
+            routes: AppRoutes.routes,
+            onGenerateRoute: AppRoutes.onGenerateRoute,
+
+            // FIXED — no more conflict with "/"
+            home: _selectStartScreen(auth),
+          );
+        },
       ),
-
-      initialRoute: AppRoutes.welcome,
-      routes: AppRoutes.routes,
-
-      onGenerateRoute: AppRoutes.onGenerateRoute,
     );
+  }
+
+  Widget _selectStartScreen(AuthService auth) {
+    if (auth.isInitializing) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    if (auth.isAuthenticated) {
+      return const HomePageFuturistic();
+    } else {
+      return const WelcomePageFuturistic();
+    }
   }
 }

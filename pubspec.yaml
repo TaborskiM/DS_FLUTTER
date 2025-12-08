@@ -31,7 +31,7 @@ dependencies:
   flutter:
     sdk: flutter
   http: ^1.1.0
-
+  provider: ^6.0.5
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
@@ -72,6 +72,8 @@ flutter:
     - assets/images/little_tree.jpg
     - assets/images/little_plant.jpg
     - assets/images/forest.jpg
+    - assets/images/energy_saving.jpg
+    - assets/images/recycling.jpg
     - assets/images/mature_tree.jpg
     - assets/icons/tree.png
     - assets/images/beach.jpg
