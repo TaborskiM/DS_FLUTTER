@@ -134,8 +134,8 @@ class _LoginPageFuturisticState extends State<LoginPageFuturistic>
                   const SizedBox(height: 26),
                   Center(
                     child: Container(
-                      width: 110,
-                      height: 110,
+                      width: 180,
+                      height: 130,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         gradient: const LinearGradient(
@@ -145,27 +145,25 @@ class _LoginPageFuturisticState extends State<LoginPageFuturistic>
                         ),
                         boxShadow: [
                           BoxShadow(
-                            color: const Color(0xFF00E5FF).withOpacity(0.16),
-                            blurRadius: 20,
-                            offset: const Offset(0, 8),
+                            color: const Color(0xFF00E5FF).withOpacity(0.28),
+                            blurRadius: 32,
+                            spreadRadius: 6,
                           ),
                         ],
-                        border: Border.all(color: Colors.white12, width: 1),
+                        border: Border.all(
+                          color: Colors.white.withOpacity(0.18),
+                          width: 3,
+                        ),
                       ),
                       child: ClipOval(
-                        child: Padding(
-                          padding: const EdgeInsets.all(10),
-                          child: Image.asset(
-                            'assets/logo/logo.jpg',
-                            fit: BoxFit.contain,
-                            errorBuilder: (c, e, s) => const Center(
-                              child: Text('🔆', style: TextStyle(fontSize: 40)),
-                            ),
-                          ),
+                        child: Image.asset(
+                          'assets/logo/logo.png',   // <-- transparent Earth logo
+                          fit: BoxFit.cover,
                         ),
                       ),
                     ),
                   ),
+
                   const SizedBox(height: 18),
                   Text(
                     'أهلاً بك مجددًا 👋',

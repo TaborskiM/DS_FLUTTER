@@ -38,6 +38,7 @@ dependencies:
   shared_preferences: ^2.1.1
   flutter_secure_storage: ^8.0.0
   crypto: ^3.0.2
+  share_plus: ^7.2.0
 
 dev_dependencies:
   flutter_test:
@@ -74,10 +75,12 @@ flutter:
     - assets/images/forest.jpg
     - assets/images/energy_saving.jpg
     - assets/images/recycling.jpg
+    - assets/images/quiz.jpg
     - assets/images/mature_tree.jpg
     - assets/icons/tree.png
     - assets/images/beach.jpg
-    - assets/logo/logo.jpg
+    - assets/logo/logo.png
+    - assets/images/drone.jpg
     - assets/icons/glass.png
     - assets/icons/metal.png
     - assets/icons/plastic.png

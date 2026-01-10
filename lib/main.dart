@@ -5,9 +5,15 @@ import 'routes.dart';
 import 'data/services/auth_service.dart';
 import 'screens/welcome/welcome_page.dart';
 import 'screens/Home/home_page.dart';
+import 'data/services/gamification_service.dart';
+import 'constants/points.dart';
 
-void main() {
+void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  /// Load XP & badges before the app starts
+  await GamificationService.instance.loadFromStorage();
+
   runApp(const MyApp());
 }
 
@@ -16,8 +22,12 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ChangeNotifierProvider(
-      create: (_) => AuthService(),
+    return MultiProvider(
+      providers: [
+        ChangeNotifierProvider(create: (_) => AuthService()),
+        ChangeNotifierProvider(create: (_) => PointsService.instance),
+        ChangeNotifierProvider(create: (_) => GamificationService.instance),
+      ],
       child: Consumer<AuthService>(
         builder: (context, auth, _) {
           return MaterialApp(
@@ -27,11 +37,8 @@ class MyApp extends StatelessWidget {
               scaffoldBackgroundColor: const Color(0xFF061021),
               useMaterial3: true,
             ),
-
             routes: AppRoutes.routes,
             onGenerateRoute: AppRoutes.onGenerateRoute,
-
-            // FIXED — no more conflict with "/"
             home: _selectStartScreen(auth),
           );
         },

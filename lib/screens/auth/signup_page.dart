@@ -137,31 +137,31 @@ class _SignupPageFuturisticState extends State<SignupPageFuturistic>
                   const SizedBox(height: 40),
                   Center(
                     child: Container(
-                      width: 110,
-                      height: 110,
+                      width: 180,
+                      height: 130,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         gradient: const LinearGradient(
                           colors: [Color(0xFF00E5FF), Color(0xFFB388FF)],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
                         ),
                         boxShadow: [
                           BoxShadow(
-                            color: const Color(0xFF00E5FF).withOpacity(0.15),
-                            blurRadius: 20,
-                            offset: const Offset(0, 8),
-                          )
+                            color: const Color(0xFF00E5FF).withOpacity(0.28),
+                            blurRadius: 32,
+                            spreadRadius: 6,
+                          ),
                         ],
-                        border: Border.all(color: Colors.white12),
+                        border: Border.all(
+                          color: Colors.white.withOpacity(0.18),
+                          width: 3,
+                        ),
                       ),
                       child: ClipOval(
-                        child: Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Image.asset(
-                            'assets/logo/logo.jpg',
-                            fit: BoxFit.contain,
-                            errorBuilder: (_, __, ___) =>
-                            const Center(child: Text("🔆", style: TextStyle(fontSize: 36))),
-                          ),
+                        child: Image.asset(
+                          'assets/logo/logo.png',   // <-- transparent Earth logo
+                          fit: BoxFit.cover,
                         ),
                       ),
                     ),

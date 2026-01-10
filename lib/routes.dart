@@ -1,3 +1,4 @@
+import 'package:ds_flutter/screens/store/store_page.dart';
 import 'package:flutter/material.dart';
 
 import 'screens/welcome/welcome_page.dart';
@@ -8,6 +9,9 @@ import 'games/forest_screen.dart';
 import 'games/beach_game.dart';
 import 'games/recycle_game.dart';
 import 'games/energy_saver_game.dart';
+import 'games/Quiz_game.dart';
+import 'games/drone_cleanup.dart';
+import 'screens/Home/profile_page.dart';
 import 'package:ds_flutter/screens/chat/eco_assistant.dart';
 
 class AppRoutes {
@@ -19,8 +23,13 @@ class AppRoutes {
   static const String beach = '/beach';
   static const String recycle = '/recycle';
   static const String energy_saver = '/energy_saver';
-  static const String city = '/city';
+  static const String quiz = '/quiz';
+  static const String drone = '/drone';
   static const String chat = '/chat';
+  static const String profile = '/profile';
+  static const String store = '/store';
+
+
 
 
   static final Map<String, WidgetBuilder> routes = {
@@ -33,6 +42,10 @@ class AppRoutes {
     recycle: (context) => const RecycleGamePage(),
     energy_saver : (context) => const EnergySaverGame(),
     chat : (context) => const EcoAssistantChatbotPage(),
+    quiz : (context) => const ClimateQuizGame(),
+    drone : (context) => const DroneCleanupPage(),
+    profile : (context) => const ProfilePage(),
+    store : (context) => const StorePage(),
   };
 
   static Route<dynamic>? onGenerateRoute(RouteSettings settings) {

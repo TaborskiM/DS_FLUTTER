@@ -5,6 +5,9 @@ import 'package:provider/provider.dart';
 import 'package:ds_flutter/routes.dart';
 import 'package:ds_flutter/data/services/auth_service.dart';
 import 'package:ds_flutter/data/models/user_model.dart';
+import 'package:ds_flutter/data/services/gamification_service.dart';
+import 'package:ds_flutter/constants/points.dart';
+
 
 class HomePageFuturistic extends StatefulWidget {
   const HomePageFuturistic({Key? key}) : super(key: key);
@@ -49,7 +52,20 @@ class _HomePageFuturisticState extends State<HomePageFuturistic>
       'route': AppRoutes.energy_saver,
       'locked': false,
     },
-
+    {
+      'title': 'لعبة المسابقات',
+      'background': 'assets/images/quiz.jpg',
+      'progress': 0.0,
+      'route': AppRoutes.quiz,
+      'locked': false,
+    },
+    {
+      'title': 'درون التنظيف',
+      'background': 'assets/images/drone.jpg',
+      'progress': 0.0,
+      'route': AppRoutes.drone,
+      'locked': false,
+    },
   ];
 
   @override
@@ -68,6 +84,11 @@ class _HomePageFuturisticState extends State<HomePageFuturistic>
     super.didChangeDependencies();
     final auth = Provider.of<AuthService>(context, listen: false);
     _currentUser = auth.currentUser;
+
+    if (_currentUser != null) {
+      GamificationService.instance
+          .syncFromPoints(_currentUser!.points);
+    }
   }
 
   @override
@@ -107,10 +128,6 @@ class _HomePageFuturisticState extends State<HomePageFuturistic>
       }
       return;
     }
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('فتح: ${item['title']}')),
-    );
   }
 
   void _showLockedDialog(String title) {
@@ -172,7 +189,7 @@ class _HomePageFuturisticState extends State<HomePageFuturistic>
 
   @override
   Widget build(BuildContext context) {
-    final auth = Provider.of<AuthService>(context); // WATCH CHANGES
+    final auth = Provider.of<AuthService>(context);
 
     return Directionality(
       textDirection: TextDirection.rtl,
@@ -188,16 +205,37 @@ class _HomePageFuturisticState extends State<HomePageFuturistic>
               color: const Color(0xFF0D1E2D),
               icon: const Icon(Icons.more_vert, color: Colors.white),
               onSelected: (value) {
-                if (value == "logout") _logout();
+                if (value == "profile") {
+                  Navigator.pushNamed(context, '/profile');
+                } else if (value == "logout") {
+                  _logout();
+                }
               },
               itemBuilder: (context) => [
+                PopupMenuItem(
+                  value: "profile",
+                  child: Row(
+                    children: const [
+                      Icon(Icons.person, color: Colors.white),
+                      SizedBox(width: 8),
+                      Text(
+                        "الملف الشخصي",
+                        style: TextStyle(color: Colors.white),
+                      ),
+                    ],
+                  ),
+                ),
+                const PopupMenuDivider(),
                 PopupMenuItem(
                   value: "logout",
                   child: Row(
                     children: const [
                       Icon(Icons.logout, color: Colors.white),
                       SizedBox(width: 8),
-                      Text("تسجيل الخروج", style: TextStyle(color: Colors.white)),
+                      Text(
+                        "تسجيل الخروج",
+                        style: TextStyle(color: Colors.white),
+                      ),
                     ],
                   ),
                 ),
@@ -212,7 +250,6 @@ class _HomePageFuturisticState extends State<HomePageFuturistic>
           backgroundColor: const Color(0xFF00E5FF),
           child: const Icon(Icons.chat_bubble, color: Colors.black87),
         ),
-        floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
       ),
     );
   }
@@ -226,19 +263,42 @@ class _HomePageFuturisticState extends State<HomePageFuturistic>
             children: [
               const SizedBox(height: 12),
               _neonHeader(auth),
+
               Transform.translate(
                 offset: const Offset(0, -22),
                 child: Center(
-                  child: CircleAvatar(
-                    radius: 46,
-                    backgroundColor: Colors.white24,
-                    child: Padding(
-                      padding: const EdgeInsets.all(8.0),
-                      child: Image.asset('assets/logo.png', errorBuilder: (_, __, ___) => const Text('🔆')),
+                  child: Container(
+                    width: 140,
+                    height: 100,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF00E5FF), Color(0xFFB388FF)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF00E5FF).withOpacity(0.25),
+                          blurRadius: 28,
+                          spreadRadius: 4,
+                        ),
+                      ],
+                      border: Border.all(
+                        color: Colors.white.withOpacity(0.15),
+                        width: 3,
+                      ),
+                    ),
+                    child: ClipOval(
+                      child: Image.asset(
+                        'assets/logo/logo.png', // <-- use transparent PNG here
+                        fit: BoxFit.cover,
+                      ),
                     ),
                   ),
                 ),
               ),
+
               const SizedBox(height: 6),
               Expanded(
                 child: Padding(
@@ -281,12 +341,24 @@ class _HomePageFuturisticState extends State<HomePageFuturistic>
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                _NeonStat(number: '4', label: 'الألعاب', icon: Icons.videogame_asset),
+                _NeonStat(number: '6', label: 'الألعاب', icon: Icons.videogame_asset),
                 _NeonStat(
-                    number: '${auth.currentUser?.points ?? 0}',
-                    label: 'النقاط',
-                    icon: Icons.star),
-                _NeonStat(number: '-', label: 'المستوى', icon: Icons.emoji_events),
+                  number: '${auth.currentUser?.points ?? 0}',
+                  label: 'النقاط',
+                  icon: Icons.star,
+                ),
+                AnimatedBuilder(
+                  animation: GamificationService.instance,
+                  builder: (context, _) {
+                    final level = GamificationService.instance.level;
+                    return _NeonStat(
+                      number: '$level',
+                      label: 'المستوى',
+                      icon: Icons.emoji_events,
+                    );
+                  },
+                ),
+
               ],
             ),
           ),
@@ -375,8 +447,12 @@ class _NeonStat extends StatelessWidget {
   final String number;
   final String label;
   final IconData icon;
-  const _NeonStat({Key? key, required this.number, required this.label, required this.icon})
-      : super(key: key);
+  const _NeonStat({
+    Key? key,
+    required this.number,
+    required this.label,
+    required this.icon,
+  }) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
@@ -391,7 +467,14 @@ class _NeonStat extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Text(number, style: TextStyle(color: Colors.white.withOpacity(0.95), fontSize: 18, fontWeight: FontWeight.bold)),
+          Text(
+            number,
+            style: TextStyle(
+              color: Colors.white.withOpacity(0.95),
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
           const SizedBox(height: 8),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -440,9 +523,9 @@ class _FrostedGameCard extends StatelessWidget {
                 child: Image.asset(
                   backgroundAsset!,
                   fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                 ),
               ),
+
             Positioned.fill(
               child: BackdropFilter(
                 filter: ImageFilter.blur(sigmaX: 0, sigmaY: 0),
@@ -463,6 +546,7 @@ class _FrostedGameCard extends StatelessWidget {
                               ? Image.asset(iconAsset!, width: 44, height: 44)
                               : const Icon(Icons.eco, color: Colors.white),
                         ),
+
                       if (locked)
                         Positioned(
                           right: 10,
@@ -473,14 +557,20 @@ class _FrostedGameCard extends StatelessWidget {
                               color: Colors.white.withOpacity(0.95),
                               borderRadius: BorderRadius.circular(12),
                             ),
-                            child: Row(children: const [
-                              Icon(Icons.lock, size: 16),
-                              SizedBox(width: 6),
-                              Text('قيد التطوير',
-                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold))
-                            ]),
+                            child: Row(
+                              children: const [
+                                Icon(Icons.lock, size: 16),
+                                SizedBox(width: 6),
+                                Text(
+                                  'قيد التطوير',
+                                  style: TextStyle(
+                                      fontSize: 12, fontWeight: FontWeight.bold),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
+
                       Positioned(
                         left: 12,
                         right: 14,
@@ -502,6 +592,7 @@ class _FrostedGameCard extends StatelessWidget {
                           ],
                         ),
                       ),
+
                       Positioned(
                         left: 12,
                         right: 12,

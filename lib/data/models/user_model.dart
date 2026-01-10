@@ -6,6 +6,7 @@ class UserModel {
   final String email;
   final String passwordHash;
   final int points;
+  final List<String> ownedItems;
 
   UserModel({
     required this.username,
@@ -13,6 +14,7 @@ class UserModel {
     required this.email,
     required this.passwordHash,
     this.points = 0,
+    this.ownedItems = const [],
   });
 
   UserModel copyWith({
@@ -21,6 +23,7 @@ class UserModel {
     String? email,
     String? passwordHash,
     int? points,
+    List<String>? ownedItems,
   }) {
     return UserModel(
       username: username ?? this.username,
@@ -28,6 +31,7 @@ class UserModel {
       email: email ?? this.email,
       passwordHash: passwordHash ?? this.passwordHash,
       points: points ?? this.points,
+      ownedItems: ownedItems ?? this.ownedItems,
     );
   }
 
@@ -38,6 +42,7 @@ class UserModel {
       'email': email,
       'passwordHash': passwordHash,
       'points': points,
+      'ownedItems': ownedItems,
     };
   }
 
@@ -56,6 +61,13 @@ class UserModel {
         return 0;
       }
     }
+    List<String> parseOwnedItems(dynamic v) {
+      if (v == null) return [];
+      if (v is List) {
+        return v.map((e) => e.toString()).toList();
+      }
+      return [];
+    }
 
     final rawPoints = map.containsKey('points') ? map['points'] : (map.containsKey('score') ? map['score'] : null);
 
@@ -65,6 +77,7 @@ class UserModel {
       email: (rawEmail ?? '').toString(),
       passwordHash: (rawPassword ?? '').toString(),
       points: parsePoints(rawPoints),
+      ownedItems: parseOwnedItems(map['ownedItems']),
     );
   }
 

@@ -2,7 +2,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:crypto/crypto.dart';
-
+import 'package:ds_flutter/constants/points.dart';
+import '../store_items.dart';
 import '../models/user_model.dart';
 
 class AuthService extends ChangeNotifier {
@@ -241,9 +242,53 @@ class AuthService extends ChangeNotifier {
     users[currentKey.toLowerCase()] = updated.toJson();
     await _saveUsersMap(users);
 
+    // 🔥 ADD GAMIFICATION HERE (OPTION A)
+    PointsService.instance.addPoints(pointsToAdd);
+
     _currentUser = updated;
     notifyListeners();
 
     return updated;
   }
+  Future<bool> buyItem(StoreItem item) async {
+    if (_currentUser == null) return false;
+
+    // Already owned
+    if (_currentUser!.ownedItems.contains(item.id)) {
+      _error = "العنصر تم شراؤه مسبقًا";
+      notifyListeners();
+      return false;
+    }
+
+    // Not enough points
+    if (_currentUser!.points < item.price) {
+      _error = "النقاط غير كافية";
+      notifyListeners();
+      return false;
+    }
+
+    final prefs = await SharedPreferences.getInstance();
+    final currentKey = prefs.getString(_currentUserKey);
+    if (currentKey == null) return false;
+
+    final users = await _loadUsersMap();
+    final raw = users[currentKey.toLowerCase()];
+    if (raw == null) return false;
+
+    final user = UserModel.fromJson(raw);
+
+    final updatedUser = user.copyWith(
+      points: user.points - item.price,
+      ownedItems: [...user.ownedItems, item.id],
+    );
+
+    users[currentKey.toLowerCase()] = updatedUser.toJson();
+    await _saveUsersMap(users);
+
+    _currentUser = updatedUser;
+    notifyListeners();
+
+    return true;
+  }
+
 }
